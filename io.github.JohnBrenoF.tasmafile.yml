@@ -1,0 +1,45 @@
+# Flatpak manifest for tasmafile.
+#
+# Build (offline, vendored crates):
+#   cargo vendor vendor > .cargo/config.toml.body
+#   mkdir -p .cargo && cat .cargo/config.toml.body
+#   flatpak run org.flatpak.Builder --user --install --force-clean \
+#       build-dir io.github.JohnBrenoF.tasmafile.yml
+# The `vendor/` directory and `.cargo/config.toml` are build inputs and
+# are git-ignored; the dir source below is the project tree itself.
+
+app-id: io.github.JohnBrenoF.tasmafile
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+# GPUI 0.3 needs a rustc newer than the SDK rust-stable extension (1.98),
+# so the pinned 1.100.0 toolchain tarballs are declared as sources below
+# (the build sandbox itself has no network).
+command: tasmafile
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=host
+  - --talk-name=org.freedesktop.UDisks2
+  - --talk-name=org.freedesktop.Flatpak
+  - --talk-name=org.freedesktop.Notifications
+modules:
+  - name: io.github.JohnBrenoF.tasmafile
+    buildsystem: simple
+    build-commands:
+      - export PREFIX=$PWD/rust && ./install.sh --prefix=$PREFIX --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu && export PATH=$PREFIX/bin:$PATH && export CARGO_HOME=$PWD/.cargo-home && export RUSTFLAGS="-C strip=symbols" && cargo build --release --locked --offline -p tasmafile
+      - install -Dm755 target/release/tasmafile /app/bin/tasmafile
+      - install -Dm644 flatpak/io.github.JohnBrenoF.tasmafile.desktop
+        /app/share/applications/io.github.JohnBrenoF.tasmafile.desktop
+      - install -Dm644 flatpak/io.github.JohnBrenoF.tasmafile.appdata.xml
+        /app/share/metainfo/io.github.JohnBrenoF.tasmafile.appdata.xml
+      - install -Dm644 flatpak/icon-512.png
+        /app/share/icons/hicolor/512x512/apps/io.github.JohnBrenoF.tasmafile.png
+    sources:
+      - type: dir
+        path: .
+      - type: archive
+        url: https://static.rust-lang.org/dist/rust-1.100.0-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 98ee6bec240e1cfe944f17e7092412dc5ef6e008484bb668c6936d35a7d15acd

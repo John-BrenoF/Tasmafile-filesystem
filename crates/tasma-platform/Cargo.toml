@@ -1,0 +1,15 @@
+[package]
+name = "tasma-platform"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Linux platform layer for tasmafile (XDG, mounts, watcher, open-with)"
+
+[dependencies]
+dirs = "6"
+notify = "8"
+libc = "0.2"
+tasma-core = { path = "../tasma-core" }
+
+[lints]
+workspace = true

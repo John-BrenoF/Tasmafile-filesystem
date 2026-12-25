@@ -1,0 +1,23 @@
+[package]
+name = "tasmafile"
+version = "0.1.1"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "tasmafile: Linux file manager (Rust + GPUI)"
+
+[[bin]]
+name = "tasmafile"
+path = "src/main.rs"
+
+[dependencies]
+gpui = "0.3"
+gpui_platform = { version = "0.3", features = ["wayland", "x11"] }
+tasma-core = { path = "../../crates/tasma-core" }
+tasma-platform = { path = "../../crates/tasma-platform" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+gpui = { version = "0.3", features = ["test-support"] }

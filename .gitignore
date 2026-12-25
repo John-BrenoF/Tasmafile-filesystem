@@ -1,0 +1,12 @@
+/target
+**/*.rs.bk
+data/
+*.log
+
+# flatpak build inputs
+/vendor/
+/.cargo/
+/.flatpak-builder/
+/build-dir/
+/repo/
+*.flatpak

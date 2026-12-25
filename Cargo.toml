@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/tasma-core",
+    "crates/tasma-platform",
+    "apps/tasmafile",
+]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+rust-version = "1.85"
+
+
+[workspace.lints.rust]
+
+[profile.release]
+lto = "thin"

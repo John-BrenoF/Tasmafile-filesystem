@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Tasmafile
+Comment=Gerenciador de arquivos para Linux em Rust + GPUI
+GenericName=Gerenciador de arquivos
+Exec=tasmafile %U
+Icon=io.github.JohnBrenoF.tasmafile
+Terminal=false
+Type=Application
+Categories=Utility;FileTools;
+Keywords=arquivos;pastas;gerenciador;explorador;
+MimeType=inode/directory;
+StartupWMClass=tasmafile

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Fast gate: formatting check on staged rust files when cargo is available.
+if command -v cargo >/dev/null 2>&1; then
+    cargo fmt --check >/dev/null 2>&1 || {
+        echo "pre-commit: cargo fmt --check failed; run cargo fmt" >&2
+        exit 1
+    }
+fi
+exit 0

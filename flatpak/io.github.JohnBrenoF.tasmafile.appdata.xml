@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.JohnBrenoF.tasmafile</id>
+  <name>Tasmafile</name>
+  <summary>Gerenciador de arquivos para Linux em Rust + GPUI</summary>
+  <description>
+    <p>Navegacao rapida em pastas grandes (leitura em lotes fora da thread de
+    UI), operacoes completas de arquivo com progresso e cancelamento,
+    lixeira freedesktop por volume, extracao segura de compactados e
+    organizacao persistente: cores de pasta, tags e itens fixados.</p>
+  </description>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.JohnBrenoF">
+    <name>John Breno</name>
+  </developer>
+  <categories>
+    <category>Utility</category>
+    <category>FileTools</category>
+  </categories>
+  <launchable type="desktop-id">io.github.JohnBrenoF.tasmafile.desktop</launchable>
+  <releases>
+    <release version="0.1.1" date="2026-12-15"/>
+  </releases>
+  <provides>
+    <binary>tasmafile</binary>
+  </provides>
+</component>

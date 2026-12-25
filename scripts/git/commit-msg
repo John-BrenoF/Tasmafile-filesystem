@@ -1,0 +1,42 @@
+#!/bin/sh
+# Validate commit message format (doc 06, section 1.6):
+# <tipo>: <technical description in lowercase imperative, no final period>
+# Technical, direct and simple. No emojis.
+msg_file="$1"
+subject=$(head -n 1 "$msg_file")
+
+case "$subject" in
+    Merge\ *|Revert\ \"*|"fixup!"*|"squash!"*)
+        exit 0
+        ;;
+esac
+
+len=$(printf '%s' "$subject" | wc -c)
+if [ "$len" -gt 72 ]; then
+    echo "commit-msg: subject exceeds 72 characters ($len)" >&2
+    exit 1
+fi
+
+# lowercase technical type and description, no trailing period
+if ! printf '%s' "$subject" | grep -qE '^(feat|fix|refactor|perf|docs|test|chore|ui|build|ci): [a-z0-9][a-z0-9 .,_/()#'"'"'-]*$'; then
+    FAIL=1
+else
+    # reject trailing period and exclamation anywhere
+    case "$subject" in
+        *.*.*) : ;;
+    esac
+    case "$subject" in
+        *"!"*) FAIL=1 ;;
+        *".") FAIL=1 ;;
+        *) FAIL=0 ;;
+    esac
+fi
+
+if [ "${FAIL:-1}" = "1" ]; then
+    echo "commit-msg: invalid commit message" >&2
+    echo "expected: <type>: <technical description, lowercase imperative, no final period>" >&2
+    echo "good: feat: add trash move and restore handler" >&2
+    echo "good: fix: handle permission denied during directory scan" >&2
+    exit 1
+fi
+exit 0
