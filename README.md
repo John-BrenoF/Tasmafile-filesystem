@@ -1,4 +1,7 @@
 # tasmafile
+<img width="512" height="512" alt="image" src="https://github.com/user-attachments/assets/39dab215-c407-4174-87c5-82611ae9ac2d" />
+icon
+
 
 gerenciador de arquivos minimalista feito em rust.
 
