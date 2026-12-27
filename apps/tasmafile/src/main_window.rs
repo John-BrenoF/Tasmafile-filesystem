@@ -353,14 +353,14 @@ impl MainWindow {
 
     pub(crate) fn run_update_check_now(&mut self) {
         let repo = tasma_core::update_check::current_repo();
-        let version = env!("CARGO_PKG_VERSION").to_string();
+        let version = crate::version::APP_VERSION.to_string();
         let status = tasma_core::update_check::UpdateChecker::new(repo, version).check();
         if matches!(
             status.state,
             tasma_core::update_check::UpdateState::UpdateAvailable
         ) {
             self.update_toast = Some(UpdateToast {
-                current_version: env!("CARGO_PKG_VERSION").to_string(),
+                current_version: crate::version::APP_VERSION.to_string(),
                 latest_version: status.latest_version.clone(),
                 url: status.url.clone(),
             });
@@ -376,7 +376,7 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         let repo = tasma_core::update_check::current_repo();
-        let version = env!("CARGO_PKG_VERSION").to_string();
+        let version = crate::version::APP_VERSION.to_string();
         let action_is_open = matches!(action, tasma_core::update_check::UpdateAction::Open);
         let action_is_snooze_or_dismiss = matches!(
             action,

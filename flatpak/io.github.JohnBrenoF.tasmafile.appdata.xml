@@ -20,7 +20,7 @@
   </categories>
   <launchable type="desktop-id">io.github.JohnBrenoF.tasmafile.desktop</launchable>
   <releases>
-    <release version="1.0.1" date="2026-12-26"/>
+    <release version="1.0.2" date="2026-12-26"/>
   </releases>
   <provides>
     <binary>tasmafile</binary>

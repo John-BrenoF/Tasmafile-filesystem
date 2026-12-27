@@ -13,6 +13,9 @@ mod notifications;
 mod operations;
 mod theme;
 mod ui;
+mod version {
+    include!(concat!(env!("OUT_DIR"), "/version.rs"));
+}
 mod workers;
 
 use std::borrow::Cow;
@@ -626,7 +629,7 @@ mod version_sync_tests {
     #[test]
     fn appdata_version_matches_cargo_version() {
         let xml = include_str!("../../../flatpak/io.github.JohnBrenoF.tasmafile.appdata.xml");
-        let want = format!("version=\"{}\"", env!("CARGO_PKG_VERSION"));
+        let want = format!("version=\"{}\"", crate::version::APP_VERSION);
         assert!(xml.contains(&want), "appdata sem release {want}");
     }
 }

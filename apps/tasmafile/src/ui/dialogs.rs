@@ -233,7 +233,7 @@ impl MainWindow {
                             .text_color(text_secondary())
                             .child(SharedString::from(format!(
                                 "Vers\u{00e3}o {}",
-                                env!("CARGO_PKG_VERSION")
+                                crate::version::APP_VERSION
                             ))),
                     )
                     .child(
