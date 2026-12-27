@@ -75,6 +75,13 @@ pub(crate) struct Editor {
 }
 
 #[derive(Debug, Clone)]
+pub(crate) struct UpdateToast {
+    pub(crate) current_version: String,
+    pub(crate) latest_version: String,
+    pub(crate) url: String,
+}
+
+#[derive(Debug, Clone)]
 pub(crate) enum Dialog {
     ConfirmPermanent {
         items: Vec<PathBuf>,
@@ -223,6 +230,8 @@ pub struct MainWindow {
 
     pub(crate) editing: Option<Editor>,
     pub(crate) dialog: Option<Dialog>,
+    pub(crate) update_status: Option<tasma_core::update_check::UpdateStatus>,
+    pub(crate) update_toast: Option<UpdateToast>,
     pub(crate) context_menu: Option<ContextMenu>,
     pub(crate) toolbar_menu: Option<ToolbarMenu>,
     pub(crate) drag_anchor_row: Option<usize>,
@@ -302,6 +311,8 @@ impl MainWindow {
             pending_navigate: None,
             editing: None,
             dialog: None,
+            update_status: None,
+            update_toast: None,
             context_menu: None,
             toolbar_menu: None,
             drag_anchor_row: None,
@@ -328,6 +339,7 @@ impl MainWindow {
         this._poll = Some(poll);
 
         crate::app_state::spawn_mounts_poller(this.bus_tx.clone());
+        this.run_update_check_now();
         let initial = initial
             .filter(|p| p.is_dir())
             .or_else(|| cfg.last_path.clone().filter(|p| p.is_dir()))
@@ -339,7 +351,225 @@ impl MainWindow {
         this
     }
 
-    // eventos
+    pub(crate) fn run_update_check_now(&mut self) {
+        let repo = tasma_core::update_check::current_repo();
+        let version = env!("CARGO_PKG_VERSION").to_string();
+        let status = tasma_core::update_check::UpdateChecker::new(repo, version).check();
+        if matches!(
+            status.state,
+            tasma_core::update_check::UpdateState::UpdateAvailable
+        ) {
+            self.update_toast = Some(UpdateToast {
+                current_version: env!("CARGO_PKG_VERSION").to_string(),
+                latest_version: status.latest_version.clone(),
+                url: status.url.clone(),
+            });
+            std::thread::spawn(tasma_platform::sound::play_notification_sound);
+        }
+        self.update_status = Some(status);
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn apply_update_action(
+        &mut self,
+        action: tasma_core::update_check::UpdateAction,
+        cx: &mut Context<Self>,
+    ) {
+        let repo = tasma_core::update_check::current_repo();
+        let version = env!("CARGO_PKG_VERSION").to_string();
+        let action_is_open = matches!(action, tasma_core::update_check::UpdateAction::Open);
+        let action_is_snooze_or_dismiss = matches!(
+            action,
+            tasma_core::update_check::UpdateAction::Snooze
+                | tasma_core::update_check::UpdateAction::DismissToday
+        );
+        let task = cx.spawn(async move |this, cx| {
+            let status = cx
+                .background_executor()
+                .spawn(async move {
+                    tasma_core::update_check::UpdateChecker::new(repo, version).apply(action)
+                })
+                .await;
+            if matches!(status.state, tasma_core::update_check::UpdateState::Opened)
+                && !status.url.is_empty()
+            {
+                let url = status.url.clone();
+                std::thread::spawn(move || {
+                    let _ = tasma_platform::open_with::open_path(std::path::Path::new(&url));
+                });
+            }
+            let _ = this.update(cx, |this, cx| {
+                if action_is_open || action_is_snooze_or_dismiss {
+                    this.update_toast = None;
+                }
+                this.update_status = Some(status);
+                cx.notify();
+            });
+        });
+        std::mem::drop(task);
+    }
+
+    pub(crate) fn render_update_toast(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Stateful<gpui::Div>> {
+        let toast = self.update_toast.clone()?;
+        let version = if toast.latest_version.is_empty() {
+            "nova vers\u{00e3}o dispon\u{00ed}vel".to_string()
+        } else {
+            format!("vers\u{00e3}o {} dispon\u{00ed}vel", toast.latest_version)
+        };
+        let url_for_open = toast.url.clone();
+        let close_btn = div()
+            .id("update-toast-close")
+            .w(px(22.0))
+            .h(px(22.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .text_sm()
+            .text_color(text_secondary())
+            .cursor_pointer()
+            .hover(|s| s.bg(bg_hover()).text_color(text_primary()))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _ev, _, cx| {
+                    this.update_toast = None;
+                    cx.notify();
+                }),
+            )
+            .child("\u{00d7}");
+        let mut footer = div()
+            .id("update-toast-actions")
+            .flex()
+            .flex_row()
+            .gap_2()
+            .justify_end();
+        if !url_for_open.is_empty() {
+            let url_open = url_for_open.clone();
+            footer = footer.child(
+                div()
+                    .id("update-toast-open")
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .bg(accent())
+                    .text_sm()
+                    .text_color(gpui::white())
+                    .cursor_pointer()
+                    .hover(|s| s.bg(bg_hover()).text_color(text_primary()))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _ev, _, cx| {
+                            let url = url_open.clone();
+                            this.update_toast = None;
+                            this.apply_update_action(
+                                tasma_core::update_check::UpdateAction::Open,
+                                cx,
+                            );
+                            std::thread::spawn(move || {
+                                let _ = tasma_platform::open_with::open_path(std::path::Path::new(
+                                    &url,
+                                ));
+                            });
+                            cx.notify();
+                        }),
+                    )
+                    .child("Abrir"),
+            );
+        }
+        footer = footer.child(
+            div()
+                .id("update-toast-snooze")
+                .px_3()
+                .py_1()
+                .rounded_md()
+                .text_sm()
+                .text_color(text_secondary())
+                .cursor_pointer()
+                .hover(|s| s.bg(bg_hover()).text_color(text_primary()))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _ev, _, cx| {
+                        this.update_toast = None;
+                        this.apply_update_action(
+                            tasma_core::update_check::UpdateAction::Snooze,
+                            cx,
+                        );
+                        cx.notify();
+                    }),
+                )
+                .child("Depois"),
+        );
+        let version_line = if toast.current_version.is_empty() {
+            version.clone()
+        } else if toast.latest_version.is_empty() {
+            format!("{} \u{2192} dispon\u{00ed}vel", toast.current_version)
+        } else {
+            format!(
+                "{} \u{2192} {}",
+                toast.current_version, toast.latest_version
+            )
+        };
+        let panel = div()
+            .id("update-toast-panel")
+            .absolute()
+            .top(px(12.0))
+            .right(px(12.0))
+            .w(px(340.0))
+            .max_w(px(380.0))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded_lg()
+            .bg(bg_panel())
+            .border_1()
+            .border_color(border_subtle())
+            .shadow_lg()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_this, _ev, _, cx| cx.stop_propagation()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap_3()
+                    .child(Self::icon_img("app-icon.png", 36.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child("Atualiza\u{00e7}\u{00e3}o dispon\u{00ed}vel"),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(text_secondary())
+                                    .child(SharedString::from(version_line)),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(accent())
+                                    .child(SharedString::from(toast.url.clone())),
+                            ),
+                    )
+                    .child(close_btn),
+            )
+            .child(footer);
+        Some(panel)
+    }
 
     /// Queue thumbnail generation for image/video entries in grid mode.
     pub(crate) fn maybe_spawn_thumbs(&mut self) {
@@ -733,6 +963,7 @@ impl Render for MainWindow {
         let menu = self.render_context_menu(cx);
         let tb_menu = self.render_toolbar_menu(cx);
         let dialog = self.render_dialog(cx);
+        let update_toast = self.render_update_toast(cx);
 
         let mut root = div()
             .id("tasmafile-root")
@@ -797,6 +1028,9 @@ impl Render for MainWindow {
         }
         if let Some(dialog) = dialog {
             root = root.child(dialog);
+        }
+        if let Some(toast) = update_toast {
+            root = root.child(toast);
         }
         root
     }
