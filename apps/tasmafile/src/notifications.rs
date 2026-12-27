@@ -16,6 +16,10 @@ const ALWAYS_NOTIFY: [&str; 6] = [
 ];
 
 pub(crate) fn notify_op_finished(label: &str, message: &str, errors: &[String], elapsed: Duration) {
+    if errors.is_empty() && (label == "mover para a lixeira" || label == "excluir permanentemente")
+    {
+        std::thread::spawn(tasma_platform::sound::play_delete_sound);
+    }
     if let Some(first) = errors.first() {
         tasma_platform::notifications::send_urgent(
             &format!("Tasmafile: falha em {label}"),
