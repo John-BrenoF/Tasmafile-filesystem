@@ -5268,7 +5268,7 @@ dependencies = [
 
 [[package]]
 name = "tasmafile"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "gpui",
  "gpui_platform",
