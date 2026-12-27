@@ -163,10 +163,145 @@ impl UpdateChecker {
         Some(status)
     }
 
+    fn cached_status(&self) -> Option<UpdateStatus> {
+        let text = std::fs::read_to_string(&self.state_file).ok()?;
+        let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let latest = value.get("latest_version")?.as_str()?.trim();
+        let url = value
+            .get("url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        if latest.is_empty() {
+            return None;
+        }
+        let available = version_gt(latest, &self.current_version);
+        Some(UpdateStatus {
+            state: if available {
+                UpdateState::UpdateAvailable
+            } else {
+                UpdateState::UpToDate
+            },
+            current_version: self.current_version.clone(),
+            latest_version: latest.to_string(),
+            url: url.to_string(),
+            snooze_until: value
+                .get("snooze_until")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            dismissed_until: value
+                .get("dismissed_until")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            error: String::new(),
+            actions: if available {
+                vec![
+                    "open".to_string(),
+                    "snooze".to_string(),
+                    "dismiss-today".to_string(),
+                    "check".to_string(),
+                ]
+            } else {
+                Vec::new()
+            },
+        })
+    }
+
+    fn run_curl_fast(&self) -> Option<UpdateStatus> {
+        if self.repo.trim().is_empty() || self.current_version.trim().is_empty() {
+            return None;
+        }
+        let url = format!(
+            "https://api.github.com/repos/{}/releases/latest",
+            self.repo.trim().trim_matches('/')
+        );
+        let out = Command::new("curl")
+            .args([
+                "-s",
+                "--fail",
+                "--max-time",
+                "2",
+                "-H",
+                "Accept: application/vnd.github+json",
+                "-H",
+                "User-Agent: tasmafile-update-check",
+                &url,
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let body = String::from_utf8_lossy(&out.stdout).into_owned();
+        let value: serde_json::Value = serde_json::from_str(&body).ok()?;
+        let latest_version = value.get("tag_name")?.as_str()?.trim().to_string();
+        let url = value
+            .get("html_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let available = version_gt(&latest_version, &self.current_version);
+        Some(UpdateStatus {
+            state: if available {
+                UpdateState::UpdateAvailable
+            } else {
+                UpdateState::UpToDate
+            },
+            current_version: self.current_version.clone(),
+            latest_version,
+            url,
+            snooze_until: String::new(),
+            dismissed_until: String::new(),
+            error: String::new(),
+            actions: if available {
+                vec![
+                    "open".to_string(),
+                    "snooze".to_string(),
+                    "dismiss-today".to_string(),
+                    "check".to_string(),
+                ]
+            } else {
+                Vec::new()
+            },
+        })
+    }
+
+    fn persist_curl_status(&self, status: &UpdateStatus) -> std::io::Result<()> {
+        if let Some(parent) = self.state_file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut minimal = status.clone();
+        minimal.actions.clear();
+        minimal.error.clear();
+        if minimal.state != UpdateState::UpdateAvailable {
+            minimal.latest_version.clear();
+            minimal.url.clear();
+        }
+        let text = serde_json::to_string_pretty(&minimal)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        std::fs::write(&self.state_file, text)
+    }
+
     fn run(&self, extra: &[&str]) -> UpdateStatus {
+        if extra.contains(&"check") {
+            if let Some(cached) = self.cached_status() {
+                return cached;
+            }
+        }
         if extra.contains(&"snooze") || extra.contains(&"dismiss-today") {
             if let Some(s) = self.run_without_python(extra) {
                 return s;
+            }
+        }
+        if extra.contains(&"check") {
+            if let Some(status) = self.run_curl_fast() {
+                let _ = self.persist_curl_status(&status);
+                return status;
             }
         }
         let python = match find_python() {
@@ -181,6 +316,7 @@ impl UpdateChecker {
             .arg(&self.current_version)
             .arg("--state-file")
             .arg(&self.state_file)
+            .arg("--action")
             .args(extra)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -203,6 +339,24 @@ impl UpdateChecker {
             Err(e) => UpdateStatus::unavailable(format!("resposta invalida do verificador: {e}")),
         }
     }
+}
+
+fn version_gt(a: &str, b: &str) -> bool {
+    let parse = |s: &str| -> Vec<u64> {
+        s.trim()
+            .trim_start_matches(['v', 'V'])
+            .split('.')
+            .map(|part| {
+                let digits: String = part.chars().take_while(|c| c.is_ascii_digit()).collect();
+                digits.parse::<u64>().unwrap_or(0)
+            })
+            .collect()
+    };
+    let (mut va, mut vb) = (parse(a), parse(b));
+    let len = va.len().max(vb.len());
+    va.resize(len, 0);
+    vb.resize(len, 0);
+    va > vb
 }
 
 fn find_python() -> Option<PathBuf> {

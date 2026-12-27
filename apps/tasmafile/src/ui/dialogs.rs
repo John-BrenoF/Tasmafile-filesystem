@@ -1,3 +1,4 @@
+use gpui::prelude::FluentBuilder;
 use gpui::{
     div, hsla, px, Context, InteractiveElement, IntoElement, MouseButton, ParentElement,
     SharedString, StatefulInteractiveElement, Styled,
@@ -226,15 +227,32 @@ impl MainWindow {
                             .child("Tasmafile rust"),
                     )
                     .child(
-                        div()
-                            .w_full()
-                            .text_center()
-                            .text_sm()
-                            .text_color(text_secondary())
-                            .child(SharedString::from(format!(
-                                "Vers\u{00e3}o {}",
-                                crate::version::APP_VERSION
-                            ))),
+                        div().w_full().flex().justify_center().child(
+                            div()
+                                .id("about-version")
+                                .text_sm()
+                                .text_color(if self.update_checking {
+                                    text_secondary()
+                                } else {
+                                    accent()
+                                })
+                                .when(!self.update_checking, |s| {
+                                    s.cursor_pointer().hover(|s| s.text_color(text_primary()))
+                                })
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _ev, _, cx| {
+                                        if !this.update_checking {
+                                            this.check_updates_from_about(cx);
+                                        }
+                                    }),
+                                )
+                                .child(if self.update_checking {
+                                    "Verificando...".to_string()
+                                } else {
+                                    format!("Vers\u{00e3}o {}", crate::version::APP_VERSION)
+                                }),
+                        ),
                     )
                     .child(
                         div()

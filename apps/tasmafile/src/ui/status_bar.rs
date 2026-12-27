@@ -138,6 +138,35 @@ impl MainWindow {
                     .child("\u{00d7}"),
             );
             bar = bar.child(chunk);
+        } else if self.update_checking {
+            let fill = div()
+                .h_full()
+                .w(px(48.0))
+                .rounded_full()
+                .bg(accent())
+                .with_animation(
+                    "update-checking-indet",
+                    Animation::new(Duration::from_millis(900)).repeat(),
+                    |this, delta| this.ml(gpui::px(delta * 112.0)),
+                );
+            bar = bar.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(SharedString::from("Verificando atualizacoes..."))
+                    .child(
+                        div()
+                            .id("update-checking-track")
+                            .w(px(160.0))
+                            .h(px(6.0))
+                            .rounded_full()
+                            .overflow_hidden()
+                            .bg(bg_hover())
+                            .child(fill),
+                    ),
+            );
         } else if !self.status_msg.is_empty() {
             bar = bar.child(
                 div()

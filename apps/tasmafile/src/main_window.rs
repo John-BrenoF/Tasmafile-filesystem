@@ -79,6 +79,8 @@ pub(crate) struct UpdateToast {
     pub(crate) current_version: String,
     pub(crate) latest_version: String,
     pub(crate) url: String,
+    pub(crate) up_to_date: bool,
+    pub(crate) error: String,
 }
 
 #[derive(Debug, Clone)]
@@ -232,6 +234,7 @@ pub struct MainWindow {
     pub(crate) dialog: Option<Dialog>,
     pub(crate) update_status: Option<tasma_core::update_check::UpdateStatus>,
     pub(crate) update_toast: Option<UpdateToast>,
+    pub(crate) update_checking: bool,
     pub(crate) context_menu: Option<ContextMenu>,
     pub(crate) toolbar_menu: Option<ToolbarMenu>,
     pub(crate) drag_anchor_row: Option<usize>,
@@ -313,6 +316,7 @@ impl MainWindow {
             dialog: None,
             update_status: None,
             update_toast: None,
+            update_checking: false,
             context_menu: None,
             toolbar_menu: None,
             drag_anchor_row: None,
@@ -351,6 +355,70 @@ impl MainWindow {
         this
     }
 
+    pub(crate) fn check_updates_from_about(&mut self, cx: &mut Context<Self>) {
+        if self.update_checking {
+            return;
+        }
+        self.update_checking = true;
+        self.status_msg = "Verificando atualizacoes...".to_string();
+        cx.notify();
+        let repo = tasma_core::update_check::current_repo();
+        let version = crate::version::APP_VERSION.to_string();
+        let task = cx.spawn(async move |this, cx| {
+            let status = cx
+                .background_executor()
+                .spawn(async move {
+                    tasma_core::update_check::UpdateChecker::new(repo, version).check()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.update_checking = false;
+                if matches!(
+                    status.state,
+                    tasma_core::update_check::UpdateState::UpdateAvailable
+                ) {
+                    this.update_toast = Some(UpdateToast {
+                        current_version: crate::version::APP_VERSION.to_string(),
+                        latest_version: status.latest_version.clone(),
+                        url: status.url.clone(),
+                        up_to_date: false,
+                        error: String::new(),
+                    });
+                    std::thread::spawn(tasma_platform::sound::play_notification_sound);
+                } else if matches!(
+                    status.state,
+                    tasma_core::update_check::UpdateState::UpToDate
+                ) {
+                    this.update_toast = Some(UpdateToast {
+                        current_version: crate::version::APP_VERSION.to_string(),
+                        latest_version: String::new(),
+                        url: String::new(),
+                        up_to_date: true,
+                        error: String::new(),
+                    });
+                } else if matches!(
+                    status.state,
+                    tasma_core::update_check::UpdateState::Unavailable
+                ) {
+                    this.update_toast = Some(UpdateToast {
+                        current_version: crate::version::APP_VERSION.to_string(),
+                        latest_version: String::new(),
+                        url: String::new(),
+                        up_to_date: false,
+                        error: if status.error.is_empty() {
+                            "nao foi possivel verificar agora".to_string()
+                        } else {
+                            status.error.clone()
+                        },
+                    });
+                }
+                this.update_status = Some(status);
+                cx.notify();
+            });
+        });
+        task.detach();
+    }
+
     pub(crate) fn run_update_check_now(&mut self) {
         let repo = tasma_core::update_check::current_repo();
         let version = crate::version::APP_VERSION.to_string();
@@ -363,6 +431,8 @@ impl MainWindow {
                 current_version: crate::version::APP_VERSION.to_string(),
                 latest_version: status.latest_version.clone(),
                 url: status.url.clone(),
+                up_to_date: false,
+                error: String::new(),
             });
             std::thread::spawn(tasma_platform::sound::play_notification_sound);
         }
@@ -406,7 +476,7 @@ impl MainWindow {
                 cx.notify();
             });
         });
-        std::mem::drop(task);
+        task.detach();
     }
 
     pub(crate) fn render_update_toast(
@@ -446,7 +516,7 @@ impl MainWindow {
             .flex_row()
             .gap_2()
             .justify_end();
-        if !url_for_open.is_empty() {
+        if !url_for_open.is_empty() && !toast.up_to_date && toast.error.is_empty() {
             let url_open = url_for_open.clone();
             footer = footer.child(
                 div()
@@ -479,29 +549,31 @@ impl MainWindow {
                     .child("Abrir"),
             );
         }
-        footer = footer.child(
-            div()
-                .id("update-toast-snooze")
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .text_sm()
-                .text_color(text_secondary())
-                .cursor_pointer()
-                .hover(|s| s.bg(bg_hover()).text_color(text_primary()))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _ev, _, cx| {
-                        this.update_toast = None;
-                        this.apply_update_action(
-                            tasma_core::update_check::UpdateAction::Snooze,
-                            cx,
-                        );
-                        cx.notify();
-                    }),
-                )
-                .child("Depois"),
-        );
+        if !toast.up_to_date && toast.error.is_empty() {
+            footer = footer.child(
+                div()
+                    .id("update-toast-snooze")
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .text_sm()
+                    .text_color(text_secondary())
+                    .cursor_pointer()
+                    .hover(|s| s.bg(bg_hover()).text_color(text_primary()))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _ev, _, cx| {
+                            this.update_toast = None;
+                            this.apply_update_action(
+                                tasma_core::update_check::UpdateAction::Snooze,
+                                cx,
+                            );
+                            cx.notify();
+                        }),
+                    )
+                    .child("Depois"),
+            );
+        }
         let version_line = if toast.current_version.is_empty() {
             version.clone()
         } else if toast.latest_version.is_empty() {
@@ -550,7 +622,13 @@ impl MainWindow {
                                 div()
                                     .text_sm()
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child("Atualiza\u{00e7}\u{00e3}o dispon\u{00ed}vel"),
+                                    .child(if toast.up_to_date {
+                                        "Nada para atualizar"
+                                    } else if !toast.error.is_empty() {
+                                        "N\u{00e3}o foi poss\u{00ed}vel verificar"
+                                    } else {
+                                        "Atualiza\u{00e7}\u{00e3}o dispon\u{00ed}vel"
+                                    }),
                             )
                             .child(
                                 div()
@@ -558,12 +636,26 @@ impl MainWindow {
                                     .text_color(text_secondary())
                                     .child(SharedString::from(version_line)),
                             )
-                            .child(
+                            .child(if toast.up_to_date {
+                                div().text_xs().text_color(text_secondary()).child(
+                                    SharedString::from(format!(
+                                        "Vers\u{00e3}o {} \u{00e9} a mais recente.",
+                                        toast.current_version
+                                    )),
+                                )
+                            } else if !toast.error.is_empty() {
+                                div()
+                                    .text_xs()
+                                    .text_color(danger())
+                                    .child(SharedString::from(toast.error.clone()))
+                            } else if !toast.url.is_empty() {
                                 div()
                                     .text_xs()
                                     .text_color(accent())
-                                    .child(SharedString::from(toast.url.clone())),
-                            ),
+                                    .child(SharedString::from(toast.url.clone()))
+                            } else {
+                                div()
+                            }),
                     )
                     .child(close_btn),
             )

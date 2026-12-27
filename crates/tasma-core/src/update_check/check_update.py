@@ -66,8 +66,14 @@ def parse_ts(value):
 def fetch_latest(repo):
     url = "https://api.github.com/repos/" + repo.strip("/") + "/releases/latest"
     req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "tasmafile-update-check"})
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        return json.load(resp)
+    last_exc = None
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                return json.load(resp)
+        except Exception as exc:
+            last_exc = exc
+    raise last_exc
 
 def read_stdin():
     try:
