@@ -22,6 +22,7 @@ finish-args:
   - --socket=fallback-x11
   - --device=dri
   - --filesystem=host
+  - --share=network
   - --talk-name=org.freedesktop.UDisks2
   - --talk-name=org.freedesktop.Flatpak
   - --talk-name=org.freedesktop.Notifications

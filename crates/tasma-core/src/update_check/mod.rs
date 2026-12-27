@@ -1,0 +1,278 @@
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use serde::{Deserialize, Serialize};
+
+pub const SCRIPT: &str = include_str!("check_update.py");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateState {
+    UpToDate,
+    UpdateAvailable,
+    Snoozed,
+    DismissedToday,
+    Opened,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateStatus {
+    pub state: UpdateState,
+    #[serde(default)]
+    pub current_version: String,
+    #[serde(default)]
+    pub latest_version: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub snooze_until: String,
+    #[serde(default)]
+    pub dismissed_until: String,
+    #[serde(default)]
+    pub error: String,
+    #[serde(default)]
+    pub actions: Vec<String>,
+}
+
+impl UpdateStatus {
+    pub fn unavailable(error: impl Into<String>) -> Self {
+        Self {
+            state: UpdateState::Unavailable,
+            current_version: String::new(),
+            latest_version: String::new(),
+            url: String::new(),
+            snooze_until: String::new(),
+            dismissed_until: String::new(),
+            error: error.into(),
+            actions: Vec::new(),
+        }
+    }
+
+    pub fn has(&self, action: &str) -> bool {
+        self.actions.iter().any(|a| a == action)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateAction {
+    Open,
+    Snooze,
+    DismissToday,
+    Check,
+}
+
+impl UpdateAction {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            UpdateAction::Open => "open",
+            UpdateAction::Snooze => "snooze",
+            UpdateAction::DismissToday => "dismiss-today",
+            UpdateAction::Check => "check",
+        }
+    }
+}
+
+pub struct UpdateChecker {
+    repo: String,
+    current_version: String,
+    script_path: PathBuf,
+    state_file: PathBuf,
+}
+
+impl UpdateChecker {
+    pub fn new(repo: impl Into<String>, current_version: impl Into<String>) -> Self {
+        let state_file = default_state_file();
+        let script_path = write_script().unwrap_or_else(|_| PathBuf::from("check_update.py"));
+        Self {
+            repo: repo.into(),
+            current_version: current_version.into(),
+            script_path,
+            state_file,
+        }
+    }
+
+    pub fn with_paths(
+        repo: impl Into<String>,
+        current_version: impl Into<String>,
+        script_path: PathBuf,
+        state_file: PathBuf,
+    ) -> Self {
+        Self {
+            repo: repo.into(),
+            current_version: current_version.into(),
+            script_path,
+            state_file,
+        }
+    }
+
+    pub fn check(&self) -> UpdateStatus {
+        if let Ok(text) = std::fs::read_to_string(&self.state_file) {
+            if text.contains("\"snooze_until\":\"snooze-24h\"")
+                || text.contains("\"dismissed_until\":\"end-of-day\"")
+            {
+                if let Ok(s) = serde_json::from_str::<UpdateStatus>(&text) {
+                    if s.state == UpdateState::Snoozed || s.state == UpdateState::DismissedToday {
+                        return s;
+                    }
+                }
+            }
+        }
+        self.run(&["check"])
+    }
+
+    pub fn apply(&self, action: UpdateAction) -> UpdateStatus {
+        self.run(&[action.as_str()])
+    }
+
+    fn run_without_python(&self, extra: &[&str]) -> Option<UpdateStatus> {
+        let is_snooze = extra.contains(&"snooze");
+        let is_dismiss = extra.contains(&"dismiss-today");
+        if !is_snooze && !is_dismiss {
+            return None;
+        }
+        let until = if is_snooze {
+            "snooze-24h".to_string()
+        } else {
+            "end-of-day".to_string()
+        };
+        let mut status = UpdateStatus {
+            state: if is_snooze {
+                UpdateState::Snoozed
+            } else {
+                UpdateState::DismissedToday
+            },
+            current_version: self.current_version.clone(),
+            latest_version: String::new(),
+            url: String::new(),
+            snooze_until: if is_snooze {
+                until.clone()
+            } else {
+                String::new()
+            },
+            dismissed_until: if is_dismiss { until } else { String::new() },
+            error: String::new(),
+            actions: vec!["check".to_string()],
+        };
+        status.error.clear();
+        let payload = serde_json::to_string(&status).ok()?;
+        if let Some(parent) = self.state_file.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&self.state_file, payload);
+        Some(status)
+    }
+
+    fn run(&self, extra: &[&str]) -> UpdateStatus {
+        if extra.contains(&"snooze") || extra.contains(&"dismiss-today") {
+            if let Some(s) = self.run_without_python(extra) {
+                return s;
+            }
+        }
+        let python = match find_python() {
+            Some(p) => p,
+            None => return UpdateStatus::unavailable("python3 nao encontrado"),
+        };
+        let mut cmd = Command::new(&python);
+        cmd.arg(&self.script_path)
+            .arg("--repo")
+            .arg(&self.repo)
+            .arg("--current-version")
+            .arg(&self.current_version)
+            .arg("--state-file")
+            .arg(&self.state_file)
+            .args(extra)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let out = match cmd.output() {
+            Ok(o) => o,
+            Err(e) => return UpdateStatus::unavailable(format!("falha ao executar python: {e}")),
+        };
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return UpdateStatus::unavailable(if err.is_empty() {
+                "verificacao de atualizacao falhou".to_string()
+            } else {
+                err
+            });
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        match serde_json::from_str::<UpdateStatus>(text.trim()) {
+            Ok(s) => s,
+            Err(e) => UpdateStatus::unavailable(format!("resposta invalida do verificador: {e}")),
+        }
+    }
+}
+
+fn find_python() -> Option<PathBuf> {
+    for cand in ["python3", "python"] {
+        if let Ok(out) = Command::new(cand).arg("--version").output() {
+            if out.status.success() {
+                return Some(PathBuf::from(cand));
+            }
+        }
+    }
+    None
+}
+
+fn default_state_file() -> PathBuf {
+    if let Some(state) = std::env::var_os("XDG_STATE_HOME") {
+        if !state.is_empty() {
+            return PathBuf::from(state)
+                .join("tasmafile")
+                .join("update-check.json");
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home)
+            .join(".local")
+            .join("state")
+            .join("tasmafile")
+            .join("update-check.json");
+    }
+    PathBuf::from("update-check.json")
+}
+
+fn write_script() -> std::io::Result<PathBuf> {
+    let dir = std::env::temp_dir().join("tasmafile-update-check");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("check_update.py");
+    std::fs::write(&path, SCRIPT)?;
+    Ok(path)
+}
+
+pub fn repo_from_remote_url(url: &str) -> String {
+    let u = url.trim();
+    let marker = "github.com/";
+    let Some(start) = u.find(marker) else {
+        return String::new();
+    };
+    let rest = &u[start + marker.len()..];
+    let rest = rest.strip_suffix(".git").unwrap_or(rest);
+    let parts: Vec<&str> = rest.split('/').collect();
+    if parts.len() >= 2 && !parts[0].is_empty() && !parts[1].is_empty() {
+        format!("{}/{}", parts[0], parts[1])
+    } else {
+        String::new()
+    }
+}
+
+pub fn current_repo() -> String {
+    if let Ok(url) = std::env::var("TASMAFILE_GITHUB_REPO") {
+        let v = url
+            .trim()
+            .trim_start_matches("https://github.com/")
+            .to_string();
+        if v.contains('/') {
+            return v;
+        }
+    }
+    let out = Command::new("git")
+        .args(["config", "--get", "remote.origin.url"])
+        .output();
+    match out {
+        Ok(o) if o.status.success() => repo_from_remote_url(&String::from_utf8_lossy(&o.stdout)),
+        _ => String::new(),
+    }
+}

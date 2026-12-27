@@ -8,6 +8,7 @@ pub mod mounts;
 pub mod notifications;
 pub mod open_with;
 pub mod perms;
+pub mod sound;
 pub mod thumbs;
 pub mod udisks;
 pub mod watcher;

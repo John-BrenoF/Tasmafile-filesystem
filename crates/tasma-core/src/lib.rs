@@ -12,6 +12,7 @@ pub mod ops;
 pub mod organization;
 pub mod scanner;
 pub mod trash;
+pub mod update_check;
 pub mod view;
 pub mod walker;
 
