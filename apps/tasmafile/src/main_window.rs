@@ -1070,6 +1070,10 @@ impl Render for MainWindow {
                 }),
             )
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _window, cx| {
+                if this.context_menu.is_some() || this.toolbar_menu.is_some() {
+                    cx.stop_propagation();
+                    return;
+                }
                 if this.marquee.is_some() {
                     this.update_marquee(ev.position, cx);
                 }
@@ -1208,6 +1212,97 @@ mod marquee_tests {
                 "f.txt"
             );
         });
+    }
+
+    #[gpui::test]
+    async fn open_menu_blocks_row_hover_and_clicks(cx: &mut TestAppContext) {
+        use gpui::{Bounds as GPBounds, Modifiers, WindowBounds, WindowOptions};
+
+        let base = std::env::temp_dir().join(format!("tasma-menu-block-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("a.txt"), b"x").unwrap();
+        std::fs::write(base.join("b.txt"), b"x").unwrap();
+        std::fs::write(base.join("c.txt"), b"x").unwrap();
+
+        let outer = base.clone();
+        let window = cx
+            .update(|cx| {
+                cx.open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(GPBounds::from_corners(
+                            point(px(0.0), px(0.0)),
+                            point(px(1000.0), px(700.0)),
+                        ))),
+                        ..Default::default()
+                    },
+                    move |window, cx| {
+                        let view = cx.new(|cx| {
+                            MainWindow::new_with_initial(
+                                cx,
+                                Some(outer.clone()),
+                                crate::EmbeddedAssets::default(),
+                            )
+                        });
+                        window.focus(&view.read(cx).focus_handle.clone(), cx);
+                        view
+                    },
+                )
+            })
+            .await
+            .unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let view = window.root(&mut cx).unwrap();
+
+        for _ in 0..300 {
+            let n = view.read_with(&cx, |this, _| this.entries.len());
+            if n >= 3 {
+                break;
+            }
+            cx.executor().advance_clock(Duration::from_millis(20));
+            cx.run_until_parked();
+        }
+
+        let no_mod = Modifiers::default();
+        // seleciona a.txt (linha 0) e abre o menu de contexto nela
+        cx.simulate_mouse_down(point(px(500.0), px(65.0)), MouseButton::Left, no_mod);
+        cx.simulate_mouse_down(point(px(500.0), px(65.0)), MouseButton::Right, no_mod);
+        cx.run_until_parked();
+        let menu_open = view.read_with(&cx, |this, _| this.context_menu.is_some());
+        assert!(menu_open, "menu de contexto deve abrir");
+
+        // sem fechar o menu: move e clica sobre b/c por baixo dele
+        cx.simulate_mouse_move(point(px(500.0), px(99.0)), MouseButton::Left, no_mod);
+        cx.simulate_mouse_down(point(px(500.0), px(99.0)), MouseButton::Left, no_mod);
+        cx.simulate_mouse_move(point(px(500.0), px(133.0)), MouseButton::Left, no_mod);
+        cx.simulate_mouse_down(point(px(500.0), px(133.0)), MouseButton::Left, no_mod);
+        cx.run_until_parked();
+
+        let (sel, focus) = view.read_with(&cx, |this, _| {
+            let names: Vec<String> = this
+                .selection
+                .selected
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
+            let focus = this
+                .selection
+                .focus
+                .as_ref()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned());
+            (names, focus)
+        });
+        assert_eq!(
+            sel,
+            vec!["a.txt".to_string()],
+            "menu aberto nao deve mudar a selecao"
+        );
+        assert_eq!(
+            focus.as_deref(),
+            Some("a.txt"),
+            "foco nao deve mudar com menu aberto"
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[gpui::test]

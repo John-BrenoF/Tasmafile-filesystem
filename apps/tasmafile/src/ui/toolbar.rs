@@ -581,9 +581,22 @@ impl MainWindow {
             .id("tb-overlay")
             .absolute()
             .inset_0()
+            .occlude()
+            .on_mouse_move(cx.listener(|_this, _ev, _, cx| {
+                cx.stop_propagation();
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _ev, _, cx| {
+                    cx.stop_propagation();
+                    this.toolbar_menu = None;
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _ev, _, cx| {
+                    cx.stop_propagation();
                     this.toolbar_menu = None;
                     cx.notify();
                 }),

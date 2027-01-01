@@ -38,6 +38,7 @@ impl MainWindow {
         let entry = self.entries[self.view[view_pos]].clone();
         let selected = self.selection.selected.contains(&entry.path);
         let focused = self.selection.focus.as_ref() == Some(&entry.path);
+        let menu_open = self.context_menu.is_some() || self.toolbar_menu.is_some();
         let details = self.mode == ViewMode::Details;
         let row_h = 34.0;
 
@@ -51,12 +52,16 @@ impl MainWindow {
             .w_full()
             .h(px(row_h))
             .when(selected, |s| s.bg(bg_selected()))
-            .when(!selected, |s| s.hover(|s| s.bg(bg_hover())))
+            .when(!selected && !menu_open, |s| s.hover(|s| s.bg(bg_hover())))
             .when(focused, |s| s.border_1().border_color(accent()))
             .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, ev, window, cx| {
+                    if this.context_menu.is_some() || this.toolbar_menu.is_some() {
+                        cx.stop_propagation();
+                        return;
+                    }
                     window.focus(&this.focus_handle, cx);
                     this.on_row_mouse_down(view_pos, ev, window, cx);
                 }),
@@ -64,11 +69,19 @@ impl MainWindow {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, ev, window, cx| {
+                    if this.context_menu.is_some() || this.toolbar_menu.is_some() {
+                        cx.stop_propagation();
+                        return;
+                    }
                     window.focus(&this.focus_handle, cx);
                     this.on_row_mouse_down(view_pos, ev, window, cx);
                 }),
             )
             .on_mouse_move(cx.listener(move |this, ev, window, cx| {
+                if this.context_menu.is_some() || this.toolbar_menu.is_some() {
+                    cx.stop_propagation();
+                    return;
+                }
                 this.on_row_mouse_move(view_pos, ev, window, cx);
             }));
 
@@ -280,6 +293,7 @@ impl MainWindow {
         };
         let selected = self.selection.selected.contains(&entry.path);
         let focused = self.selection.focus.as_ref() == Some(&entry.path);
+        let menu_open = self.context_menu.is_some() || self.toolbar_menu.is_some();
         let mut cell = div()
             .id(SharedString::from(format!("cell-{view_pos}")))
             .flex()
@@ -291,12 +305,16 @@ impl MainWindow {
             .h(px(176.0))
             .rounded_md()
             .when(selected, |s| s.bg(bg_selected()))
-            .when(!selected, |s| s.hover(|s| s.bg(bg_hover())))
+            .when(!selected && !menu_open, |s| s.hover(|s| s.bg(bg_hover())))
             .when(focused, |s| s.border_1().border_color(accent()))
             .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, ev, window, cx| {
+                    if this.context_menu.is_some() || this.toolbar_menu.is_some() {
+                        cx.stop_propagation();
+                        return;
+                    }
                     window.focus(&this.focus_handle, cx);
                     this.on_row_mouse_down(view_pos, ev, window, cx);
                 }),
@@ -304,6 +322,10 @@ impl MainWindow {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, ev, window, cx| {
+                    if this.context_menu.is_some() || this.toolbar_menu.is_some() {
+                        cx.stop_propagation();
+                        return;
+                    }
                     window.focus(&this.focus_handle, cx);
                     this.on_row_mouse_down(view_pos, ev, window, cx);
                 }),
@@ -372,6 +394,10 @@ impl MainWindow {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                    if this.context_menu.is_some() || this.toolbar_menu.is_some() {
+                        cx.stop_propagation();
+                        return;
+                    }
                     window.focus(&this.focus_handle, cx);
                     this.open_context_menu(ev.position, None, CtxSource::List, cx);
                 }),
@@ -379,6 +405,10 @@ impl MainWindow {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                    if this.context_menu.is_some() || this.toolbar_menu.is_some() {
+                        cx.stop_propagation();
+                        return;
+                    }
                     window.focus(&this.focus_handle, cx);
                     this.drag_anchor_row = None;
                     if this.editing.is_none() {

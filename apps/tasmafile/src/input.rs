@@ -289,6 +289,9 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
+        if self.context_menu.is_some() || self.toolbar_menu.is_some() {
+            return;
+        }
         self.context_menu = None;
         self.toolbar_menu = None;
         let Some(entry) = self.entry_at_view(view_pos).cloned() else {
@@ -333,6 +336,9 @@ impl MainWindow {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.context_menu.is_some() || self.toolbar_menu.is_some() {
+            return;
+        }
         if self.marquee.is_some() {
             return;
         }
